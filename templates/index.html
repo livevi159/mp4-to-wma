@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>音频转换 · MP4 → WMA</title>
+<title>音频转换 · MP4 → WMA / MP3</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -21,7 +21,7 @@
         </svg>
       </span>
       <h1>音频转换</h1>
-      <span class="fmtTag">MP4 → WMA</span>
+      <span class="fmtTag">MP4 → WMA / MP3</span>
     </div>
     <div class="tbRight">
       <span class="localTag">本地处理 · 文件不上传</span>
@@ -33,7 +33,7 @@
   <main class="body">
 
     <p class="hint">
-      支持 MP4 / MOV / MKV / M4V / AVI 等视频，自动提取音轨转为 WMA；也可直接选择 MP3、M4A 等音频文件。
+      支持 MP4 / MOV / MKV / M4V / AVI 等视频，自动提取音轨转为 WMA（默认）或 MP3，格式可在下方切换；也可直接选择 MP3、M4A 等音频文件。
     </p>
 
     <div class="toolbar">
@@ -127,7 +127,10 @@
     <div class="footLeft">
       <div class="fk">
         <span class="fl">输出格式</span>
-        <select id="format"><option value="wma">WMA</option></select>
+        <select id="format">
+          <option value="wma" selected>WMA（默认）</option>
+          <option value="mp3">MP3</option>
+        </select>
         <span class="fl">码率</span>
         <select id="bitrate">
           <option value="96">96 kbps</option>

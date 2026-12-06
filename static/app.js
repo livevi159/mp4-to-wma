@@ -672,6 +672,7 @@ async function convertAll() {
   setOverall(0, targets.length, 0);
 
   const bitrate = parseInt(el.bitrate.value, 10) || 192;
+  const outFmt = (el.format.value || 'wma').toLowerCase();
   const outDir = el.outDir.value.trim();
   let done = 0, okCount = 0;
 
@@ -687,7 +688,7 @@ async function convertAll() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: f.id, start: f.sel[0], end: f.sel[1], gain: f.gain,
-          bitrate, out_dir: outDir,
+          bitrate, out_dir: outDir, fmt: outFmt,
         }),
       });
       const j = await r.json().catch(() => ({ error: '服务无响应' }));

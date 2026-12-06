@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-MP4 -> WMA 音频转换工具
+MP4 -> 音频转换工具 (WMA / MP3)
 
 功能:
-  * 从 MP4 / MOV / MKV 等视频(或音频文件)中提取音轨, 转成 WMA (wmav2)
+  * 从 MP4 / MOV / MKV 等视频(或音频文件)中提取音轨, 转成 WMA (wmav2) 或 MP3 (libmp3lame)
+  * 输出格式可选, 默认 WMA
   * 多文件列表, 批量转换
   * 任意区间剪切(波形拖拽 / 时间框输入)
   * 试听预览(实时应用增益, 听到即所得)
@@ -62,7 +63,25 @@ OUTPUT_DIR = DATA_DIR / "outputs"
 for _d in (UPLOAD_DIR, OUTPUT_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-DEFAULT_OUT = Path.home() / "Music" / "MP4转WMA"
+DEFAULT_OUT = Path.home() / "Music" / "MP4转音频"
+
+# 输出格式表: 编码器 / 容器 / 扩展名 / MIME
+CODECS = {
+    "wma": {"enc": "wmav2", "fmt": "asf", "ext": "wma", "mime": "audio/x-ms-wma"},
+    "mp3": {"enc": "libmp3lame", "fmt": "mp3", "ext": "mp3", "mime": "audio/mpeg"},
+}
+DEFAULT_FMT = "wma"
+
+# 源文件里这些后缀在导出前统一剥掉, 避免 a.mp4.mp3 / a.wma.mp3 这类名字
+AUDIO_EXT = {
+    "wma", "mp3", "mp4", "m4a", "m4v", "mov", "mkv", "avi", "wav", "flac",
+    "aac", "ogg", "opus", "webm", "wmv", "flv", "ts", "amr", "3gp", "mpg",
+}
+
+WINDOW_TITLE = "MP4 转 WMA/MP3 音频转换"
+VERSION = "1.1.0"
+# 旧版本窗口标题, 升级后老进程还在时也能唤醒, 不会开出两个窗口
+LEGACY_TITLES = ("MP4 转 WMA 音频转换",)
 TEMPLATES = RES_DIR / "templates"
 STATIC = RES_DIR / "static"
 
@@ -259,13 +278,14 @@ def open_folder(path, select=None):
 
 
 # ---------------------------------------------------------------- 转换
-def do_convert(task_id, src, out, start, end, gain_db, bitrate, ch_num, sr):
+def do_convert(task_id, src, out, start, end, gain_db, bitrate, ch_num, sr, fmt=DEFAULT_FMT):
+    spec = CODECS.get(fmt, CODECS[DEFAULT_FMT])
     clip = max(MIN_CLIP, end - start)
     args = ["-y", "-v", "error", "-nostats"]
     if start > 0.005:
         args += ["-ss", f"{start:.3f}"]
     args += ["-i", str(src), "-t", f"{clip:.3f}"]
-    args += ["-vn", "-map", "0:a:0", "-c:a", "wmav2", "-b:a", f"{bitrate}k"]
+    args += ["-vn", "-map", "0:a:0", "-c:a", spec["enc"], "-b:a", f"{bitrate}k"]
 
     # mono/stereo 原样保留(避免 ffmpeg 默认上混矩阵吃掉 3dB), >2 声道才降混
     if ch_num and ch_num > 2:
@@ -274,7 +294,11 @@ def do_convert(task_id, src, out, start, end, gain_db, bitrate, ch_num, sr):
         args += ["-ar", "48000" if sr > 48000 else "44100"]
     if abs(gain_db) > 0.01:
         args += ["-af", f"volume={gain_db:.2f}dB"]
-    args += ["-progress", "pipe:1", "-f", "asf", str(out)]
+    if spec["ext"] == "mp3":
+        # 写标准 ID3v2.3 tag, 车机/播放器上能显示正确的曲名
+        args += ["-id3v2_version", "3", "-write_id3v1", "0",
+                 "-metadata", f"title={out.stem}"]
+    args += ["-progress", "pipe:1", "-f", spec["fmt"], str(out)]
 
     log_path = out.with_suffix(".log")
     try:
@@ -346,6 +370,11 @@ def api_convert(data):
     except (TypeError, ValueError):
         return {"error": "参数不正确"}, 400
 
+    fmt = str(data.get("fmt") or DEFAULT_FMT).strip().lower().lstrip(".")
+    if fmt not in CODECS:
+        fmt = DEFAULT_FMT
+    spec = CODECS[fmt]
+
     start = max(0.0, min(start, dur))
     end = max(0.0, min(end, dur))
     if end - start < MIN_CLIP:
@@ -363,8 +392,11 @@ def api_convert(data):
         return {"error": f"没有写入权限: {out_path_dir}"}, 400
 
     base = safe_name(data.get("name") or Path(meta["filename"]).stem, "audio")
-    if not base.lower().endswith(".wma"):
-        base += ".wma"
+    if "." in base:
+        stem, _, ext = base.rpartition(".")
+        if ext.lower() in AUDIO_EXT:
+            base = stem
+    base += "." + spec["ext"]
 
     task_id = uuid.uuid4().hex[:12]
     with LOCK:
@@ -375,7 +407,7 @@ def api_convert(data):
         except Exception:
             pass
         TASKS[task_id] = {
-            "status": "running", "progress": 0.0,
+            "status": "running", "progress": 0.0, "fmt": fmt,
             "clip": round(end - start, 3), "filename": out_path.name,
             "path": str(out_path), "started": time.time(),
         }
@@ -385,7 +417,7 @@ def api_convert(data):
         target=do_convert,
         args=(task_id, UPLOAD_DIR / fid / meta["src_name"], out_path,
               start, end, gain, bitrate,
-              track.get("channels_num", 0), track.get("sample_rate", 0)),
+              track.get("channels_num", 0), track.get("sample_rate", 0), fmt),
         daemon=True,
     ).start()
     return {"task_id": task_id, "filename": out_path.name}, 200
@@ -524,8 +556,13 @@ class Handler(BaseHTTPRequestHandler):
         if download:
             ascii_fb = re.sub(r"[^\x20-\x7e]", "", download)
             ascii_fb = re.sub(r"[^\w\-.() ]", "", ascii_fb).strip()
-            if not Path(ascii_fb).stem.strip(" .()"):
-                ascii_fb = "audio" + Path(download).suffix
+            ext = Path(download).suffix
+            # 全是中文名的文件, 去掉非 ASCII 后只剩扩展名, 兜底成 audio.xxx
+            base = ascii_fb
+            if ext and base.lower().endswith(ext.lower()):
+                base = base[: -len(ext)]
+            if not base.strip(" .()"):
+                ascii_fb = "audio" + ext
             self.send_header(
                 "Content-Disposition",
                 f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{quote(download)}')
@@ -621,7 +658,9 @@ class Handler(BaseHTTPRequestHandler):
                 t = TASKS.get(m.group(1))
                 if not t or t.get("status") != "done":
                     return self._json({"error": "not found"}, 404)
-                return self._send_file(t["path"], "audio/x-ms-wma",
+                mime = CODECS.get(t.get("fmt", DEFAULT_FMT),
+                                  CODECS[DEFAULT_FMT])["mime"]
+                return self._send_file(t["path"], mime,
                                        download=t["filename"])
 
             return self._json({"error": "not found"}, 404)
@@ -765,7 +804,7 @@ def open_native_window(url):
 
     try:
         w = webview.create_window(
-            "MP4 转 WMA 音频转换",
+            WINDOW_TITLE,
             url,
             width=1200,
             height=880,
@@ -791,7 +830,7 @@ def open_native_window(url):
         return False
 
 
-def activate_existing_window(title="MP4 转 WMA 音频转换"):
+def activate_existing_window(titles=(WINDOW_TITLE,) + LEGACY_TITLES):
     """把已经开着的窗口提到前台（重复双击时不会开出第二个窗口）"""
     try:
         u32 = ctypes.windll.user32
@@ -806,7 +845,7 @@ def activate_existing_window(title="MP4 转 WMA 音频转换"):
                 return True
             buf = ctypes.create_unicode_buffer(n + 1)
             u32.GetWindowTextW(hwnd, buf, n + 1)
-            if title in buf.value:
+            if any(t in buf.value for t in titles):
                 hits.append(hwnd)
                 return False
             return True
@@ -842,7 +881,8 @@ def main():
     url = f"http://127.0.0.1:{port}/"
 
     print("=" * 56)
-    print("  MP4 -> WMA 音频转换工具")
+    print(f"  MP4 -> WMA / MP3 音频转换工具  v{VERSION}")
+    print(f"  输出格式: 默认 {DEFAULT_FMT.upper()}, 可选 " + " / ".join(k.upper() for k in CODECS))
     print(f"  ffmpeg : {FFMPEG}")
     print(f"  数据目录: {DATA_DIR}")
     print(f"  地址   : {url}")

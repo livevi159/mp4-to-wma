@@ -16,6 +16,7 @@ __pycache__/
 *.py[cod]
 *.pyo
 build/
+build_v*/
 dist/
 dist_v*/
 *.egg-info/
