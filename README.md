@@ -4,7 +4,13 @@
 把手机拍的视频、网上下载的音效，转成车机认识的 **WMA（默认）或 MP3**，并且可以**自由剪切片段**、**增减音量**、**边调边试听**。
 
 输出格式在界面底部「输出格式」里切换，默认 WMA，需要更通用的兼容性时选 MP3。
-独立窗口运行（WebView2），不依赖浏览器，双击即用。
+
+**现在有两种实现，功能一致：**
+
+| 版本 | 形态 | 说明 |
+| --- | --- | --- |
+| **Rust 版（推荐）** | **单个 exe，103.9 MB，内嵌 FFmpeg** | 免安装、零依赖、无 WebView2、无 Python；双击即用，首帧约 0.22 秒。见 [Rust 单文件版](#rust-单文件版推荐) |
+| Python 版（历史） | onedir 目录 + 外部 ffmpeg | 早期实现，源码便于二次修改；需自行准备 ffmpeg |
 
 ---
 
@@ -25,18 +31,54 @@
 | 素材导入 | MP4 / MOV / MKV / AVI 等视频，以及 MP3 / WAV / M4A 等音频 |
 | 输出格式 | **WMA（默认）/ MP3** 二选一，前端下拉切换，服务端按格式换编码器与容器 |
 | 批量转换 | 文件列表多选，一次排队输出 |
-| 任意剪切 | 波形上鼠标拖拽选区，或直接填 `起始 / 结束` 时间（精确到毫秒） |
+| 任意剪切 | 波形上鼠标拖拽选区；拖两条边界线单独调整；`◀ 0.1s / 0.1s ▶` 把剪裁点前后微调 0.1 秒；鼠标停在波形上还可用方向键微调；也可直接填 `起始 / 结束` 时间 |
 | 试听预览 | 按选区循环播放，**实时应用增益**，听到的就是导出的效果 |
 | 音量增益 | `-20dB ~ +20dB` 滑块调节，导出前用 volumedetect 校验实际响度 |
 | 参数可控 | 输出码率 32~320 kbps；采样率与声道跟随源文件（避免无谓的重采样损失） |
 | 自选目录 | 输出目录可指定，默认记住上次选择 |
-| 单文件成品 | 可打包成免安装 exe，双击启动（约 0.7 秒出窗口） |
+| 单文件成品 | Rust 版单个 exe 内嵌 FFmpeg，免安装零依赖；Python 版可 PyInstaller 打包 |
 
 ## 界面
 
 借鉴 QQ 音乐格式转换工具的布局：上方文件列表（文件名 / 信息 / 状态），下方参数条（输出格式 / 码率 / 保存到 / 开始转换），双击文件进入波形编辑面板。
 
-## 快速开始
+## Rust 单文件版（推荐）
+
+`rust/` 目录是 Rust 重写版，用 `eframe/egui` 自绘界面（OpenGL，不经 WebView2），**FFmpeg 直接追加在 exe 尾部**，运行时释放到 `%LOCALAPPDATA%\MP4toAudio\ffmpeg.exe` 复用 —— 所以对外只有一个文件，拷到哪都能跑。
+
+### 直接用
+
+下载 Release 里的 `MP4转音频转换.exe`，双击运行。首次启动会把内嵌的 FFmpeg 释放到缓存目录（约 4 秒），之后启动 0.5 秒内完成。
+
+支持把视频/音频文件拖进窗口，或命令行传入：
+
+```bat
+MP4转音频转换.exe "D:\素材\锁车声.mp4"
+```
+
+### 自己编译
+
+需要 Rust 工具链（本仓库用 `x86_64-pc-windows-gnu` 目标，`-static` 静态链接，产物不依赖 MinGW 运行库）：
+
+```bat
+rustup default stable-x86_64-pc-windows-gnu
+cd rust
+cargo build --release                      :: 产出 target\release\mp4-to-audio.exe (~3.4 MB)
+python tools\pack.py target\release\mp4-to-audio.exe ..\bin\ffmpeg.exe "dist\MP4转音频转换.exe"
+```
+
+`tools/pack.py` 把 `ffmpeg.exe` 追加到程序末尾并写入 16 字节尾注（8 字节长度 + 8 字节标识 `MP4AF001`），输出体积极小的单文件 exe。
+
+> GNU 目标编译时若报 `dlltool` / `as.exe` 找不到，需要把 MinGW 的 binutils 加入 PATH；也可以改用 `x86_64-pc-windows-msvc`（需装 Visual Studio Build Tools）。
+
+### 无界面自检
+
+```bat
+MP4转音频转换.exe --selftest "素材.mp4" out      :: 探测/波形/试听 WAV/WMA/MP3 全链路，写 selftest.txt
+MP4转音频转换.exe --audiotest "素材.mp4" out     :: 只测试听链路（PCM 解析 + 声卡输出）
+```
+
+## 快速开始（Python 版）
 
 ### 1. 准备 ffmpeg
 
@@ -72,6 +114,18 @@ pyinstaller "MP4转WMA音频转换.spec" --noconfirm
 
 ## 技术要点
 
+**Rust 版：**
+
+- **单个 exe**：FFmpeg 以追加数据的形式内嵌（尾注 16 字节），运行时校验长度后释放到 `%LOCALAPPDATA%`，不写注册表、不装服务。
+- **纯 Rust 试听**：不走音频解码库 —— ffmpeg 生成 44.1kHz/16bit 双声道 WAV 后，自写 RIFF 解析取出 PCM，喂给 `rodio::SamplesBuffer` 循环播放。这样不依赖任何解码器插件，也不会出现"解码器不可用"。
+- **异步不卡界面**：探测、取波形峰值、生成试听、编码都在后台线程，结果用消息回传并主动唤醒重绘（egui 静止时不会自己刷新）。
+- **进度真实**：`-progress pipe:1` 读 `out_time_us` 换算百分比，同时并发读 stderr 防止管道写满阻塞。
+- **带内增益**：`-af volume=XdB`，与试听用的是同一条链路，听到什么就导出什么。
+- **单实例**：绑定本地端口 49765 判定，重复启动时用 `FindWindowW` 找到已有窗口并前置。
+- **静态链接**：`-static -static-libgcc`，`opt-level="s" + LTO + panic=abort + strip`，程序本体 3.4 MB。
+
+**Python 版：**
+
 - **零框架后端**：HTTP 层用标准库 `http.server`（`ThreadingHTTPServer`），不用 Flask —— 冷启动省掉约 0.6 秒导入时间。
 - **启动优化**：跳过 `server_bind()` 里的反向 DNS 解析、直接 bind 端口判定"是否已在运行"，实测窗口 0.7s、完全就绪 1.5s。
 - **单实例**：占用固定端口 8765，重复启动时唤醒已有窗口而不是再开一个。
@@ -85,7 +139,14 @@ pyinstaller "MP4转WMA音频转换.spec" --noconfirm
 
 ```
 mp4-to-wma/
-├─ app.py                     # 主程序：HTTP 服务 + ffmpeg 调用 + 原生窗口
+├─ rust/                      # ★ Rust 单文件版（推荐）
+│  ├─ src/main.rs             # 界面与交互（eframe/egui 自绘）
+│  ├─ src/engine.rs           # ffmpeg 调用：探测 / 波形峰值 / 试听 / 编码 / 内嵌释放
+│  ├─ src/icon.rs             # 运行时自绘窗口图标，免资源编译
+│  ├─ tools/pack.py           # 把 ffmpeg 追加进 exe，产出单文件
+│  ├─ tools/shot.py ui.py     # 界面自动化：截图 / 点击 / 拖拽 / 按键
+│  └─ dist/                   # 单文件产物（已被 .gitignore 排除）
+├─ app.py                     # Python 版主程序：HTTP 服务 + ffmpeg 调用 + 原生窗口
 ├─ app_flask_backup.py        # 早期 Flask 版本（备份，不再使用）
 ├─ templates/index.html       # 界面结构
 ├─ static/app.js              # 前端逻辑：上传 / 波形 / 选区 / 增益 / 转换
@@ -103,6 +164,8 @@ mp4-to-wma/
 - 本工具只做本地文件转换，不上传任何素材到网络。
 
 ## 更新日志
+
+**v1.2.0** — Rust 重写为**单个 exe**（内嵌 FFmpeg，免安装零依赖，首帧 0.22 秒）；试听改为自带 PCM 解析（修复"音频解码器不可用"）；新增剪裁点 `◀ 0.1s / 0.1s ▶` 微调、波形边界线单独拖动、方向键微调；转换完成显示输出文件名。
 
 **v1.1.0** — 新增 MP3 输出：底部「输出格式」可选 WMA（默认）/ MP3，编码器随格式自动切换；MP3 带 ID3 标题；默认保存目录改为 `音乐/MP4转音频`；修复纯中文文件名下载时变成 `.mp3` 的问题。
 

@@ -1,0 +1,3 @@
+[target.x86_64-pc-windows-gnu]
+# 静态链接 MinGW 运行时, 保证产物是单个 exe, 不依赖 libgcc / libwinpthread DLL
+rustflags = ["-C", "link-arg=-static", "-C", "link-arg=-static-libgcc"]
