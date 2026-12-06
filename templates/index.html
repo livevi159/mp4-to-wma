@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音频转换 · MP4 → WMA</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="app">
+
+  <!-- 顶栏 -->
+  <header class="titlebar">
+    <div class="brand">
+      <span class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/>
+          <circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+        </svg>
+      </span>
+      <h1>音频转换</h1>
+      <span class="fmtTag">MP4 → WMA</span>
+    </div>
+    <div class="tbRight">
+      <span class="localTag">本地处理 · 文件不上传</span>
+      <button class="quitBtn" id="quit" title="退出程序">退出</button>
+    </div>
+  </header>
+
+  <!-- 主区 -->
+  <main class="body">
+
+    <p class="hint">
+      支持 MP4 / MOV / MKV / M4V / AVI 等视频，自动提取音轨转为 WMA；也可直接选择 MP3、M4A 等音频文件。
+    </p>
+
+    <div class="toolbar">
+      <button class="btn add" id="add">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        添加文件
+      </button>
+      <button class="btn" id="clear">清空列表</button>
+      <span class="count" id="count">共 0 个文件</span>
+      <input type="file" id="file" multiple accept="video/*,audio/*" hidden>
+    </div>
+
+    <div class="list" id="list">
+      <div class="empty" id="empty">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="10" width="36" height="28" rx="3"/>
+          <path d="M18 20v10l9-5-9-5z"/>
+        </svg>
+        <p>还没有文件，点「添加文件」或把视频拖到这里</p>
+      </div>
+    </div>
+
+    <!-- 编辑区(选中文件后显示) -->
+    <section class="editor hidden" id="editor">
+      <div class="edHead">
+        <span class="edTitle">剪辑与音量</span>
+        <span class="edName" id="edName"></span>
+        <span class="edMeta" id="edMeta"></span>
+      </div>
+
+      <div class="waveWrap">
+        <canvas id="wave"></canvas>
+        <div class="waveHint" id="waveHint">在波形上拖动选择要保留的区间</div>
+      </div>
+
+      <div class="transport">
+        <button class="playBtn" id="play" title="空格键播放/暂停">▶</button>
+        <button class="btn sm" id="playSel">试听选区</button>
+        <label class="chk"><input type="checkbox" id="loop"> 循环</label>
+        <span class="cur" id="curTime">00:00.000</span>
+        <span class="spacer"></span>
+        <span class="miniTip">试听时已实时应用音量增益</span>
+      </div>
+
+      <div class="ctlGrid">
+        <div class="ctl">
+          <div class="ctlRow">
+            <span class="lab">起点</span>
+            <input class="tc" id="tStart" value="00:00.000" spellcheck="false">
+            <button class="btn sm" data-set="start">取当前</button>
+          </div>
+          <div class="ctlRow">
+            <span class="lab">终点</span>
+            <input class="tc" id="tEnd" value="00:00.000" spellcheck="false">
+            <button class="btn sm" data-set="end">取当前</button>
+          </div>
+          <div class="ctlRow">
+            <button class="btn sm" id="selAll">全选整段</button>
+            <button class="btn sm" data-nudge="-0.1">-0.1s</button>
+            <button class="btn sm" data-nudge="0.1">+0.1s</button>
+          </div>
+          <p class="tip" id="clipInfo">—</p>
+        </div>
+
+        <div class="ctl">
+          <div class="gainHead">
+            <span class="lab">音量</span>
+            <span class="gv" id="gainVal">0.0 dB</span>
+            <span class="gm" id="gainMul">×1.00</span>
+          </div>
+          <input type="range" id="gain" min="-20" max="20" step="0.5" value="0">
+          <div class="scale"><span>-20</span><span>0</span><span>+20</span></div>
+          <div class="quick">
+            <button data-g="-6">-6</button>
+            <button data-g="-3">-3</button>
+            <button data-g="0">0</button>
+            <button data-g="3">+3</button>
+            <button data-g="6">+6</button>
+          </div>
+          <p class="tip">0 为原始音量；正值为放大，负值为减小。超过 +6 dB 可能削波。</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 底部操作栏 -->
+  <footer class="footbar">
+    <div class="footLeft">
+      <div class="fk">
+        <span class="fl">输出格式</span>
+        <select id="format"><option value="wma">WMA</option></select>
+        <span class="fl">码率</span>
+        <select id="bitrate">
+          <option value="96">96 kbps</option>
+          <option value="128">128 kbps</option>
+          <option value="192" selected>192 kbps（推荐）</option>
+          <option value="256">256 kbps</option>
+          <option value="320">320 kbps</option>
+        </select>
+      </div>
+      <div class="fk">
+        <span class="fl">保存到</span>
+        <input class="path" id="outDir" spellcheck="false">
+        <button class="btn sm" id="pickDir">浏览</button>
+        <button class="btn sm" id="openDir">打开</button>
+      </div>
+    </div>
+
+    <div class="footRight">
+      <div class="progWrap hidden" id="progWrap">
+        <div class="bar"><i id="progBar"></i></div>
+        <span class="progTxt" id="progTxt">0%</span>
+      </div>
+      <button class="go" id="go">开始转换</button>
+    </div>
+  </footer>
+
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<audio id="audio" preload="auto"></audio>
+<script src="/static/app.js"></script>
+</body>
+</html>
