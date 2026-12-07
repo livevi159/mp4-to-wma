@@ -64,8 +64,11 @@ MP4转音频转换.exe "D:\素材\锁车声.mp4"
 rustup default stable-x86_64-pc-windows-gnu
 cd rust
 cargo build --release                      :: 产出 target\release\mp4-to-audio.exe (~3.4 MB)
+python tools\add_icon.py target\release\mp4-to-audio.exe icons\app.ico   :: 把绿色 EQ 图标写进 exe 资源段
 python tools\pack.py target\release\mp4-to-audio.exe ..\bin\ffmpeg.exe "dist\MP4转音频转换.exe"
 ```
+
+图标用 `icons/app.ico`（16/24/32/48/64/128/256 多尺寸），`tools/add_icon.py` 通过 Windows `UpdateResource` API 写入 exe 资源段——不需要 windres/gcc，也必须在 `pack.py` **之前**执行（否则追加的 ffmpeg 数据会被资源更新打乱）。`tools/create_shortcut.py` 可在桌面生成指向成品的快捷方式。
 
 `tools/pack.py` 把 `ffmpeg.exe` 追加到程序末尾并写入 16 字节尾注（8 字节长度 + 8 字节标识 `MP4AF001`），输出体积极小的单文件 exe。
 

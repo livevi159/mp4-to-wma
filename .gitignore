@@ -36,3 +36,4 @@ desktop.ini
 # ---- Rust ----
 rust/target/
 rust/dist/
+rust/icons/*.res
