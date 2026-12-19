@@ -1,0 +1,23 @@
+[package]
+name = "mp4-to-audio-web"
+version = "1.0.0"
+edition = "2021"
+description = "MP4 / 视频转 WMA（默认）或 MP3 音频转换 - 浏览器操作版"
+license = "MIT"
+
+[[bin]]
+name = "mp4-to-audio-web"
+path = "src/main.rs"
+
+[dependencies]
+tiny_http = { version = "0.12", default-features = false }
+serde_json = "1"
+rfd = { version = "0.14", default-features = false, features = ["common-controls-v6"] }
+ruzstd = "0.7"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

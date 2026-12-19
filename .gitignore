@@ -37,3 +37,6 @@ desktop.ini
 rust/target/
 rust/dist/
 rust/icons/*.res
+web/target/
+web/dist/
+web/icons/*.res
